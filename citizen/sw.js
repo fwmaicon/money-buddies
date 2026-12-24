@@ -1,7 +1,7 @@
 /* Liberty Path service worker: works offline, and on Android (installed app) checks the daily study reminder in the background. */
-const CACHE = 'lp-v1';
+const CACHE = 'lp-v2';
 const IMGS = 'lp-media';  // pictures and fonts, kept across app updates
-const CORE = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'content.js', 'images.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
+const CORE = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'content.js', 'images.js', 'audio.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -14,7 +14,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   const own = url.origin === location.origin;
-  const media = /fonts\.(googleapis|gstatic)\.com|(upload|thumb)\.wikimedia\.org/.test(url.host);
+  const media = (own && url.pathname.includes('/audio/')) || /fonts\.(googleapis|gstatic)\.com|(upload|thumb)\.wikimedia\.org/.test(url.host);
   if (media) {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => { if (res.ok || res.type === 'opaque') { const cp = res.clone(); caches.open(IMGS).then((c) => c.put(e.request, cp)); } return res; })));
     return;

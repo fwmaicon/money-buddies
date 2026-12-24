@@ -132,8 +132,9 @@ function pickVoice() {
   if (S.settings.voice) { const v = voices.find((x) => x.name === S.settings.voice); if (v) return v; }
   return voices.find((v) => /natural|enhanced|premium|samantha|google us english|aria|jenny/i.test(v.name)) || voices[0];
 }
-function say(text, onend, rate) {
-  if (!synth) { onend && setTimeout(onend, Math.max(2500, text.split(' ').length * 380)); return null; }
+function ttsSay(text, onend, rate) {   // the phone's own voice: only a backup now
+  if (!text) { onend && onend(); return; }
+  if (!synth) { onend && setTimeout(onend, Math.max(2500, text.split(' ').length * 380)); return; }
   synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(); if (v) u.voice = v;
@@ -141,9 +142,33 @@ function say(text, onend, rate) {
   let done = false; const fin = () => { if (!done) { done = true; onend && onend(); } };
   u.onend = fin; u.onerror = fin;
   synth.speak(u);
-  return u;
 }
-const hush = () => synth && synth.cancel();
+/* Recorded narration (natural AI voice, files in audio/). parts = [{k: recording key, t: text, slow}]. */
+const AUD = new Set(window.AUDIO || []);
+const player = new Audio(); player.preload = 'auto';
+let speakToken = 0;
+function speak(parts, onend) {
+  hush(); const my = ++speakToken;
+  const list = parts.filter((p) => p && (p.t || p.k));
+  let i = 0;
+  const next = () => {
+    if (my !== speakToken) return;
+    if (i >= list.length) { onend && onend(); return; }
+    const p = list[i++];
+    const tts = () => my === speakToken && ttsSay(p.t, next, p.slow ? S.settings.rate * 0.85 : undefined);
+    if (p.k && AUD.has(p.k)) {
+      player.onended = next; player.onerror = tts;
+      player.src = 'audio/' + p.k + '.mp3';
+      player.playbackRate = (S.settings.rate / 0.95) * (p.slow ? 0.85 : 1);
+      player.play().catch(tts);
+    } else tts();
+  };
+  next();
+}
+const say = (text, onend, rate) => speak([{ t: text, slow: rate && rate < 0.9 }], onend);
+function hush() { speakToken++; try { player.onended = player.onerror = null; player.pause(); } catch {} if (synth) synth.cancel(); }
+const qPart = (q) => ({ k: 'q/' + q.n, t: q.q });
+const aPart = (q) => { const a = answers(q); return a ? { k: needsState(q) ? '' : 'a/' + q.n, t: 'Answer: ' + a[0].replace(/\([^)]*\)/g, '') } : null; };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 function listen(btn, onText) {
   if (!SR) { toast('Voice answers are not available in this browser. Type instead.'); return; }
@@ -378,8 +403,8 @@ function playStory(u) {
     const prevClean = flowCleanup; flowCleanup = () => { clearInterval(hl); clearTimeout(timer); prevClean && prevClean(); };
     let spoke = false, timeUp = false;
     const advance = () => { if (my !== token || paused) return; if (spoke && timeUp) nextScene(); };
-    timer = setTimeout(() => { timeUp = true; if (muted || !synth) spoke = true; advance(); }, dur * 1000);
-    if (!muted && synth) say(s.title + '. ' + s.text, () => { spoke = true; setTimeout(advance, 500); }); else spoke = true;
+    timer = setTimeout(() => { timeUp = true; if (muted) spoke = true; advance(); }, dur * 1000);
+    if (!muted) speak([{ k: `s/${u.id}-${i}`, t: s.title + '. ' + s.text }], () => { spoke = true; setTimeout(advance, 500); }); else spoke = true;
   }
   function nextScene() { if (i < u.story.length - 1) { i++; show(); } else finish(); }
   function prevScene() { if (i > 0) i--; show(); }
@@ -428,8 +453,8 @@ function learnCard(q, { reveal = true } = {}) {
     </div></article>`;
 }
 function sayQ(n, withAnswer = true) {
-  const q = QN[n], a = answers(q);
-  say(q.q + (withAnswer && a ? '. Answer: ' + a[0].replace(/\([^)]*\)/g, '') : ''));
+  const q = QN[n];
+  speak([qPart(q), withAnswer && aPart(q)]);
 }
 function startLearn(u, start = 0) {
   const qs = unitQs(u);
@@ -507,7 +532,7 @@ function startQuiz(list, { title = 'Quick quiz', color = '#0A3161', n = 10 } = {
   el.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.hasAttribute('data-x')) return exitFlow();
-    if (t.dataset.say) return say(QN[+t.dataset.say].q);
+    if (t.dataset.say) return speak([qPart(QN[+t.dataset.say])]);
     if (t.dataset.o !== undefined && !t.disabled) {
       const q = qs[i], ok = t.dataset.o === el.dataset.right;
       el.querySelectorAll('.opt').forEach((b) => { b.disabled = true; if (b.dataset.o === el.dataset.right) b.classList.add('right'); });
@@ -571,13 +596,13 @@ function startListen(list, title) {
       <div class="flowbody"><p class="eyebrow" style="margin-top:8px">${esc(title)} · Listen mode</p><p class="listen-q">${esc(q.q)}</p><p class="listen-a" id="la"></p><p class="muted" id="lt"></p></div>
       <div class="flowfoot"><button class="btn ghost" data-p>${ico('prev')}</button><button class="btn" data-pp>${ico(playing ? 'pause' : 'play')} ${playing ? 'Pause' : 'Play'}</button><button class="btn ghost" data-n>${ico('skip')}</button></div>`;
     if (!playing) return;
-    say('Question ' + q.n + '. ' + q.q, () => {
+    speak([qPart(q)], () => {
       if (me !== my || !playing) return;
       t1 = setTimeout(() => {
         if (me !== my || !playing) return;
         const ex = P.explain[q.n] || {};
         $('#la', el).textContent = a[0]; $('#lt', el).textContent = ex.t || '';
-        say('Answer: ' + a[0].replace(/\([^)]*\)/g, '') + '. ' + (ex.t || ''), () => { if (me !== my || !playing) return; t1 = setTimeout(() => { if (me === my && playing) next(); }, 1200); });
+        speak([aPart(q), ex.t && { k: 't/' + q.n, t: ex.t }], () => { if (me !== my || !playing) return; t1 = setTimeout(() => { if (me === my && playing) next(); }, 1200); });
       }, 3500);
     });
   }
@@ -618,15 +643,15 @@ function startRW() {
     const s = C.rw[i];
     el.innerHTML = `<div class="flowbar"><button class="iconbtn" data-x aria-label="Close">${ico('x')}</button><div class="grow"></div><div class="seg" style="width:220px"><button data-m="read" aria-pressed="${mode === 'read'}">Reading</button><button data-m="write" aria-pressed="${mode === 'write'}">Writing</button></div></div>
       <div class="flowbody"><p class="eyebrow" style="margin-top:8px">${esc(s.t)} · The officer asks you to ${mode === 'read' ? 'read one of three sentences out loud' : 'write one of three sentences'}. You need one right.</p>
-      ${mode === 'read' ? `<p class="listen-q">${esc(s.r)}</p><button class="btn red block" data-rec>${ico('mic')} Read it out loud</button><p class="heard" id="hd"></p><button class="speak" data-hear="${esc(s.r)}">${ico('speaker')} Hear how it sounds</button>`
-      : `<p class="muted">Listen, then type exactly what you hear.</p><button class="btn block" data-hear="${esc(s.w)}">${ico('speaker')} Play the sentence</button><input class="field" id="wr" style="margin-top:14px" autocomplete="off" autocapitalize="sentences" placeholder="Type the sentence"><button class="btn ghost block" data-chk style="margin-top:10px">Check</button><div id="wd" class="diff" style="margin-top:14px;font-size:18px"></div>`}
+      ${mode === 'read' ? `<p class="listen-q">${esc(s.r)}</p><button class="btn red block" data-rec>${ico('mic')} Read it out loud</button><p class="heard" id="hd"></p><button class="speak" data-hear="r/${i}" data-txt="${esc(s.r)}">${ico('speaker')} Hear how it sounds</button>`
+      : `<p class="muted">Listen, then type exactly what you hear.</p><button class="btn block" data-hear="w/${i}" data-txt="${esc(s.w)}">${ico('speaker')} Play the sentence</button><input class="field" id="wr" style="margin-top:14px" autocomplete="off" autocapitalize="sentences" placeholder="Type the sentence"><button class="btn ghost block" data-chk style="margin-top:10px">Check</button><div id="wd" class="diff" style="margin-top:14px;font-size:18px"></div>`}
       </div><div class="flowfoot"><button class="btn" data-nx>Next sentence</button></div>`;
   }
   el.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.hasAttribute('data-x')) return exitFlow();
     if (t.dataset.m) { mode = t.dataset.m; return show(); }
-    if (t.dataset.hear) return say(t.dataset.hear, null, 0.85);
+    if (t.dataset.hear) return speak([{ k: t.dataset.hear, t: t.dataset.txt, slow: 1 }]);
     if (t.hasAttribute('data-nx')) { i = (i + 1) % C.rw.length; addXP(1, false); return show(); }
     if (t.hasAttribute('data-rec')) return listen(t, (alts) => {
       const want = keys(C.rw[i].r), best = alts.map((a) => { const k = new Set(keys(a)); return want.filter((w) => k.has(w)).length / want.length; }).sort((a, b) => b - a)[0];
@@ -671,7 +696,7 @@ function startInterview() {
       <div class="answerbox"><input id="ans" autocomplete="off" placeholder="Type your answer" enterkeyhint="send"><button class="mic" data-mic aria-label="Answer by voice">${ico('mic')}</button></div>
       <p class="heard" id="heard"></p><div id="res"></div></div>
       <div class="flowfoot"><button class="btn ghost" data-idk>I don't know</button><button class="btn" data-sub>Answer</button></div>`;
-    setTimeout(() => say(q.q), 250);
+    setTimeout(() => speak([qPart(q)]), 250);
   }
   function judge(input) {
     const q = qs[i], ok = check(q, input);
@@ -683,7 +708,7 @@ function startInterview() {
       ${input ? `<div class="row" style="margin-top:10px"><button class="btn ghost" data-ov="${ok ? 0 : 1}" style="min-height:40px;font-size:14px">${ok ? 'Actually, mark it wrong' : 'I said it right, count it'}</button></div>` : ''}</div>`;
     el.dataset.ok = ok ? 1 : 0; el.dataset.input = input || '';
     $('.flowfoot', el).innerHTML = `<button class="btn" data-go2>${ico('next')} Next</button>`;
-    say(ok ? 'Correct.' : 'The answer is: ' + answers(q)[0].replace(/\([^)]*\)/g, ''));
+    speak(ok ? [{ k: 'm/correct', t: 'Correct.' }] : [aPart(q)]);
   }
   function next() {
     const q = qs[i], ok = el.dataset.ok === '1';
@@ -697,13 +722,13 @@ function startInterview() {
     el.innerHTML = `<div class="flowbody"><div class="result"><div class="score">${c}/${c + w}</div><h1>${passed ? 'You passed!' : 'Not this time'}</h1><p class="muted">${passed ? 'The officer would move on to the reading and writing test now.' : `You needed ${pass} correct. The questions you missed are now in your daily review.`}</p></div>
       ${log.map((l) => `<div class="card"><p class="eyebrow" style="color:${l.ok ? 'var(--good)' : 'var(--bad)'}">${l.ok ? 'Correct' : 'Missed'} · Question ${l.q.n}</p><b>${esc(l.q.q)}</b>${l.said ? `<p class="small muted" style="margin:6px 0 0">You said: ${esc(l.said)}</p>` : ''}<p style="margin:4px 0 0">${esc(answers(l.q)[0])}</p></div>`).join('')}</div>
       <div class="flowfoot"><button class="btn ghost" data-x>Done</button><button class="btn" data-again>${ico('repeat')} New interview</button></div>`;
-    say(passed ? 'Congratulations. You passed the civics test.' : 'Good effort. Keep practicing.');
+    speak([passed ? { k: 'm/passed', t: 'Congratulations. You passed the civics test.' } : { k: 'm/failed', t: 'Good effort. Keep practicing.' }]);
     if (passed) celebrate('You passed the mock interview!');
   }
   el.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.hasAttribute('data-x')) return exitFlow();
-    if (t.hasAttribute('data-rep')) return say(qs[i].q, null, 0.8);
+    if (t.hasAttribute('data-rep')) return speak([{ ...qPart(qs[i]), slow: 1 }]);
     if (t.hasAttribute('data-sub')) return judge($('#ans', el).value);
     if (t.hasAttribute('data-idk')) return showResult(false, '');
     if (t.dataset.ov) { el.dataset.ok = t.dataset.ov; t.closest('.row').innerHTML = `<small class="muted">Marked as ${t.dataset.ov === '1' ? 'correct' : 'wrong'}.</small>`; return; }
@@ -761,7 +786,7 @@ function renderSettings() {
   <div class="card">
     <div class="set"><div class="switch"><label for="m65">65/20 special consideration</label><input type="checkbox" id="m65" ${s.mode6520 ? 'checked' : ''}></div><small class="muted">For people 65 or older with a green card for 20+ years: study only the 20 ★ questions; the officer asks 10 and you need 6.</small></div>
     <div class="set"><span class="lbl">Voice speed</span><div class="seg">${[[0.8, 'Slow'], [0.95, 'Normal'], [1.1, 'Fast']].map(([r, l]) => `<button data-rate="${r}" aria-pressed="${s.rate === r}">${l}</button>`).join('')}</div>
-    ${voices.length > 1 ? `<label for="vc" class="small muted">Voice</label><select id="vc"><option value="">Automatic</option>${voices.map((v) => `<option ${v.name === s.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>` : ''}
+    ${voices.length > 1 ? `<label for="vc" class="small muted">Backup voice (only for your state's officials and if a recording can't play)</label><select id="vc"><option value="">Automatic</option>${voices.map((v) => `<option ${v.name === s.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>` : ''}
     <button class="speak" data-act="testvoice" style="margin-top:6px">${ico('speaker')} Test voice</button></div>
     <div class="set"><span class="lbl">Which test do I take?</span><small class="muted">If you filed your N-400 on or after October 20, 2025, you take this 2025 test (128 questions, 12 of 20 to pass). If you filed before that date, you take the 2008 test (100 questions, 6 of 10). Your interview notice and <a href="https://www.uscis.gov/citizenship/find-study-materials-and-resources/study-for-the-test" target="_blank" rel="noopener">uscis.gov</a> confirm it.</small></div>
   </div>
@@ -818,7 +843,7 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.go) return go(t.dataset.go);
   if (t.dataset.say) return sayQ(+t.dataset.say);
   if (t.dataset.goal) { S.settings.goal = +t.dataset.goal; save(); return renderSettings(); }
-  if (t.dataset.rate) { S.settings.rate = +t.dataset.rate; save(); renderSettings(); return say('What is the supreme law of the land?'); }
+  if (t.dataset.rate) { S.settings.rate = +t.dataset.rate; save(); renderSettings(); return speak([{ k: 'm/test2', t: 'What is the supreme law of the land? The Constitution.' }]); }
   const u = P.units.find((x) => x.id === t.dataset.u);
   switch (t.dataset.act) {
     case 'continue': { const n = nextUnit(); return S.stories[n.id] ? go('unit-' + n.id) : playStory(n); }
@@ -835,7 +860,7 @@ document.addEventListener('click', async (e) => {
     case 'rw': return startRW();
     case 'interview': return startInterview();
     case 'ics': return downloadICS();
-    case 'testvoice': return say('Who wrote the Declaration of Independence? Thomas Jefferson.');
+    case 'testvoice': return speak([{ k: 'm/test', t: 'Who wrote the Declaration of Independence? Thomas Jefferson.' }]);
     case 'backup': { const b = $('#bk'); b.hidden = false; b.value = btoa(unescape(encodeURIComponent(JSON.stringify(S)))); b.select(); try { await navigator.clipboard.writeText(b.value); toast('Backup code copied.'); } catch { toast('Select and copy the code below.'); } return; }
     case 'restore': { const b = $('#bk'); if (b.hidden || !b.value.trim()) { b.hidden = false; b.value = ''; b.placeholder = 'Paste your backup code here, then tap Restore again'; b.focus(); return; } try { const d = JSON.parse(decodeURIComponent(escape(atob(b.value.trim())))); if (!d.cards) throw 0; S = Object.assign(fresh(), d); S.settings = Object.assign(fresh().settings, d.settings); save(); toast('Progress restored.'); renderSettings(); } catch { toast('That code did not work.'); } return; }
     case 'reset': { if (t.dataset.sure) { S = fresh(); save(); toast('Progress reset.'); return go('path'); } t.dataset.sure = 1; t.textContent = 'Tap again to erase everything'; return; }
