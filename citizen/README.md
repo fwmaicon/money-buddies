@@ -14,5 +14,6 @@ A phone study app (installable PWA) for the 2025 U.S. naturalization civics test
 - `data.js`: the 128 questions and answers from USCIS M-1778 (09/25), public domain, and federal/state officials as of 2026-12-21, from the CC0 dataset github.com/ByKite/uscis-civics-test-dataset. Checked against the official PDF on 2026-12-24.
 - `content.js`: units, stories, explanations and tips.
 - `images.js`: Wikimedia Commons pictures with credits (loaded on the phone, cached for offline use).
+- `audio/` + `audio.js`: narration recorded with the Kokoro TTS model (voice af_heart), 549 clips. The phone voice is only a fallback (for state officials).
 
 Update officials after January 3, 2027 (new Congress) and check https://www.uscis.gov/citizenship/testupdates.
