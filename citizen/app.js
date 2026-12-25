@@ -3,6 +3,8 @@
 (() => {
 'use strict';
 
+/* Bump on every change so Mike can see which update is on his phone (also bump CACHE in sw.js). */
+const VERSION = '1.2', UPDATED = 'Dec 25, 2026';
 const C = window.CIVICS, P = window.PATH, IMG = window.IMAGES || {};
 const Q = C.questions;                       // [{n,q,a,s,d}]
 const QN = Object.fromEntries(Q.map((q) => [q.n, q]));
@@ -287,6 +289,7 @@ function route() {
   if (tab) { const b = $(`.tabbar [data-go="${tab}"]`); b && b.setAttribute('aria-current', 'page'); }
   if (h.startsWith('unit-')) return renderUnit(h.slice(5));
   ({ path: renderHome, practice: renderPractice, interview: renderInterviewHome, progress: renderProgress, settings: renderSettings }[name] || renderHome)(arg);
+  view.insertAdjacentHTML('beforeend', `<p class="ver">Liberty Path version ${VERSION} · updated ${UPDATED}</p>`);
   renderTop();
 }
 function renderTop() {
