@@ -17,3 +17,9 @@ A phone study app (installable PWA) for the 2025 U.S. naturalization civics test
 - `audio/` + `audio.js`: narration recorded with the Kokoro TTS model (voice af_heart), 549 clips. The phone voice is only a fallback (for state officials).
 
 Update officials after January 3, 2027 (new Congress) and check https://www.uscis.gov/citizenship/testupdates.
+
+## Versions
+The version shows at the bottom of every screen. Bump `VERSION`/`UPDATED` in `app.js` and `CACHE` in `sw.js` with every change.
+- 1.2 (2026-12-25): version number at the bottom of the app.
+- 1.1 (2026-12-24): natural recorded narration (Kokoro voice).
+- 1.0 (2026-12-24): first release.

@@ -1,5 +1,5 @@
 /* Liberty Path service worker: works offline, and on Android (installed app) checks the daily study reminder in the background. */
-const CACHE = 'lp-v2';
+const CACHE = 'lp-v3';
 const IMGS = 'lp-media';  // pictures and fonts, kept across app updates
 const CORE = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'content.js', 'images.js', 'audio.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 
